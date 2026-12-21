@@ -4,7 +4,7 @@
 
 ## Скачать приложение
 
-Windows `.exe` собирается автоматически в GitHub Actions. В успешном запуске workflow **Build Windows app** скачайте артефакт `TexterFormatter-Windows` — внутри находится `TexterFormatter.exe`. В GitHub откройте вкладку **Actions → Build Windows app → последний успешный запуск → Artifacts**.
+Windows `.exe` собирается автоматически в GitHub Actions и публикуется как `release/TexterFormatter.exe` в этой ветке. Откройте файл в GitHub и нажмите **Download raw file**. Дополнительно он прикладывается к запуску workflow **Build Windows app** как артефакт `TexterFormatter-Windows`.
 
 ## Что умеет
 

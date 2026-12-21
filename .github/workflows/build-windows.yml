@@ -12,7 +12,7 @@ on:
       - ".github/workflows/build-windows.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -36,3 +36,13 @@ jobs:
           path: dist/TexterFormatter.exe
           if-no-files-found: error
           retention-days: 30
+      - name: Publish executable to this branch
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item dist/TexterFormatter.exe release/TexterFormatter.exe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add release/TexterFormatter.exe
+          git commit -m "Add packaged Windows desktop app" || exit 0
+          git push origin "HEAD:${{ github.ref_name }}"

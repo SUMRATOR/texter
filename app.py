@@ -1,0 +1,293 @@
+from __future__ import annotations
+
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from formatter_core import DEFAULTS, detect_settings, extract_pdf_text, make_docx
+
+APP_NAME = "Текстформат"
+BG = "#f4f5f1"
+GREEN = "#315b3e"
+TEXT = "#202820"
+MUTED = "#737b72"
+
+
+class DesktopFormatter(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title(APP_NAME)
+        self.geometry("1120x790")
+        self.minsize(800, 620)
+        self.configure(bg=BG)
+        self.settings = DEFAULTS.copy()
+        self.variables: dict[str, tk.Variable] = {}
+        self._setup_style()
+        self._build()
+
+    def _setup_style(self):
+        style = ttk.Style(self)
+        try:
+            style.theme_use("vista" if "vista" in style.theme_names() else "clam")
+        except tk.TclError:
+            pass
+        style.configure("TFrame", background=BG)
+        style.configure("Card.TFrame", background="white")
+        style.configure("TLabel", background=BG, foreground=TEXT, font=("Segoe UI", 10))
+        style.configure("Card.TLabel", background="white", foreground=TEXT, font=("Segoe UI", 10))
+        style.configure("Muted.TLabel", background="white", foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("Title.TLabel", background=BG, foreground=TEXT, font=("Segoe UI", 25, "bold"))
+        style.configure("Section.TLabel", background="white", foreground=TEXT, font=("Segoe UI", 12, "bold"))
+        style.configure("Small.TLabel", background="white", foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("TButton", font=("Segoe UI", 9), padding=(10, 7))
+        style.configure("Accent.TButton", font=("Segoe UI", 10, "bold"), padding=(13, 10),
+                        background=GREEN, foreground="white")
+        style.map("Accent.TButton", background=[("active", "#24452f"), ("disabled", "#8da291")],
+                  foreground=[("disabled", "white")])
+        style.configure("TEntry", padding=6)
+        style.configure("TCombobox", padding=5)
+
+    def _card(self, parent, **kwargs):
+        frame = ttk.Frame(parent, style="Card.TFrame", padding=16, **kwargs)
+        frame.grid_columnconfigure(0, weight=1)
+        return frame
+
+    def _build(self):
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        header = ttk.Frame(self, padding=(24, 18, 24, 12))
+        header.grid(row=0, column=0, sticky="ew")
+        header.grid_columnconfigure(0, weight=1)
+        ttk.Label(header, text="Текстформат", font=("Segoe UI", 11, "bold"), foreground=GREEN).grid(row=0, column=0, sticky="w")
+        ttk.Label(header, text="ЛОКАЛЬНОЕ ПРИЛОЖЕНИЕ · ДАННЫЕ ОСТАЮТСЯ НА КОМПЬЮТЕРЕ",
+                  foreground=MUTED, font=("Segoe UI", 8)).grid(row=0, column=1, sticky="e")
+        ttk.Label(header, text="Ваш текст. Правильный формат.", style="Title.TLabel").grid(row=1, column=0, columnspan=2, sticky="w", pady=(17, 4))
+        ttk.Label(header, text="Вставьте текст любого объёма, добавьте PDF с правилами и сохраните готовый документ Word.").grid(row=2, column=0, columnspan=2, sticky="w")
+
+        body = ttk.Frame(self, padding=(24, 0, 24, 14))
+        body.grid(row=1, column=0, sticky="nsew")
+        body.grid_columnconfigure(0, weight=3, uniform="col")
+        body.grid_columnconfigure(1, weight=2, uniform="col")
+        body.grid_rowconfigure(0, weight=1)
+
+        left = ttk.Frame(body)
+        right = ttk.Frame(body)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 9))
+        right.grid(row=0, column=1, sticky="nsew", padx=(9, 0))
+        left.grid_columnconfigure(0, weight=1)
+        left.grid_rowconfigure(0, weight=1)
+
+        text_card = self._card(left)
+        text_card.grid(row=0, column=0, sticky="nsew")
+        text_card.grid_rowconfigure(2, weight=1)
+        text_card.grid_columnconfigure(0, weight=1)
+        title_row = ttk.Frame(text_card, style="Card.TFrame")
+        title_row.grid(row=0, column=0, sticky="ew")
+        title_row.grid_columnconfigure(0, weight=1)
+        ttk.Label(title_row, text="Исходный текст", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Button(title_row, text="Очистить", command=self.clear_text).grid(row=0, column=1, sticky="e")
+        ttk.Label(text_card, text="Содержание не меняется — применяется только новое оформление.", style="Muted.TLabel").grid(row=1, column=0, sticky="nw", pady=(3, 10))
+        edit_area = ttk.Frame(text_card, style="Card.TFrame")
+        edit_area.grid(row=2, column=0, sticky="nsew")
+        edit_area.grid_columnconfigure(0, weight=1)
+        edit_area.grid_rowconfigure(0, weight=1)
+        self.text = tk.Text(edit_area, wrap="word", undo=True, maxundo=-1, font=("Segoe UI", 10),
+                            bg="#fcfcfa", fg=TEXT, insertbackground=GREEN,
+                            relief="solid", borderwidth=1, highlightthickness=0,
+                            padx=12, pady=11, spacing1=2, spacing3=2)
+        scroll = ttk.Scrollbar(edit_area, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=scroll.set)
+        self.text.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.text.insert("1.0", "Вставьте или напишите текст здесь…\n\nМожно вставить текст любого объёма из документа, сайта или ответа ИИ.\n\nИсходный стиль и шрифт не сохраняются — программа применит выбранные параметры.")
+        self.text.bind("<FocusIn>", self._remove_placeholder)
+        bottom = ttk.Frame(text_card, style="Card.TFrame")
+        bottom.grid(row=3, column=0, sticky="ew", pady=(9, 0))
+        bottom.grid_columnconfigure(0, weight=1)
+        ttk.Label(bottom, text="Нет ограничений по длине текста", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+
+        # Right column: requirement PDF and formatting options in a scrollable area.
+        right.grid_rowconfigure(1, weight=1)
+        pdf_card = self._card(right)
+        pdf_card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        ttk.Label(pdf_card, text="Требования из PDF", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(pdf_card, text="Загрузите файл — параметры будут распознаны автоматически.", style="Muted.TLabel", wraplength=360).grid(row=1, column=0, sticky="w", pady=(4, 10))
+        pdf_actions = ttk.Frame(pdf_card, style="Card.TFrame")
+        pdf_actions.grid(row=2, column=0, sticky="ew")
+        pdf_actions.grid_columnconfigure(0, weight=1)
+        self.pdf_label = ttk.Label(pdf_actions, text="PDF не выбран", style="Muted.TLabel")
+        self.pdf_label.grid(row=0, column=0, sticky="w", padx=(0, 8))
+        ttk.Button(pdf_actions, text="Выбрать PDF…", command=self.choose_pdf).grid(row=0, column=1, sticky="e")
+        self.detected_label = ttk.Label(pdf_card, text="", style="Muted.TLabel", wraplength=360)
+        self.detected_label.grid(row=3, column=0, sticky="w", pady=(8, 0))
+
+        settings_card = self._card(right)
+        settings_card.grid(row=1, column=0, sticky="nsew")
+        settings_card.grid_columnconfigure(0, weight=1)
+        ttk.Label(settings_card, text="Параметры документа", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(settings_card, text="Предустановлены распространённые академические значения.", style="Muted.TLabel", wraplength=360).grid(row=1, column=0, sticky="w", pady=(4, 12))
+
+        settings_grid = ttk.Frame(settings_card, style="Card.TFrame")
+        settings_grid.grid(row=2, column=0, sticky="ew")
+        settings_grid.grid_columnconfigure(1, weight=1)
+        self._combo(settings_grid, 0, "Шрифт", "font", list(("Times New Roman", "Arial", "Calibri", "Georgia")))
+        self._entry(settings_grid, 1, "Размер шрифта", "font_size", "пт")
+        self._combo(settings_grid, 2, "Межстрочный интервал", "line_spacing", [("Одинарный", "1"), ("1,15", "1.15"), ("Полуторный", "1.5"), ("Двойной", "2")])
+        self._entry(settings_grid, 3, "Отступ первой строки", "first_line", "см")
+        ttk.Separator(settings_grid, orient="horizontal").grid(row=4, column=0, columnspan=3, sticky="ew", pady=9)
+        self._entry(settings_grid, 5, "Левое поле", "margin_left", "см")
+        self._entry(settings_grid, 6, "Правое поле", "margin_right", "см")
+        self._entry(settings_grid, 7, "Верхнее поле", "margin_top", "см")
+        self._entry(settings_grid, 8, "Нижнее поле", "margin_bottom", "см")
+        ttk.Label(settings_grid, text="Выравнивание", style="Card.TLabel").grid(row=9, column=0, sticky="w", pady=(7, 0))
+        alignment_var = tk.StringVar(value="По ширине")
+        self.variables["alignment"] = alignment_var
+        self.alignment_combo = ttk.Combobox(settings_grid, textvariable=alignment_var, state="readonly", values=("По ширине", "Слева", "По центру"), width=18)
+        self.alignment_combo.grid(row=9, column=1, columnspan=2, sticky="ew", pady=(7, 0))
+        ttk.Button(settings_card, text="Сбросить настройки", command=self.reset_settings).grid(row=3, column=0, sticky="w", pady=(10, 0))
+
+        footer = ttk.Frame(self, padding=(24, 0, 24, 18))
+        footer.grid(row=2, column=0, sticky="ew")
+        footer.grid_columnconfigure(0, weight=1)
+        self.status = ttk.Label(footer, text="Готово к работе", foreground=MUTED)
+        self.status.grid(row=0, column=0, sticky="w")
+        self.export_button = ttk.Button(footer, text="Сохранить как DOCX…", style="Accent.TButton", command=self.export_docx)
+        self.export_button.grid(row=0, column=1, sticky="e")
+
+    def _combo(self, parent, row, label, key, options):
+        ttk.Label(parent, text=label, style="Card.TLabel").grid(row=row, column=0, sticky="w", pady=3)
+        variable = tk.StringVar(value=str(DEFAULTS[key]))
+        self.variables[key] = variable
+        values = [item[0] for item in options] if options and isinstance(options[0], tuple) else options
+        box = ttk.Combobox(parent, textvariable=variable, values=values, state="readonly", width=18)
+        if key == "line_spacing":
+            box.current(2)
+        box.grid(row=row, column=1, columnspan=2, sticky="ew", pady=3)
+
+    def _entry(self, parent, row, label, key, unit):
+        ttk.Label(parent, text=label, style="Card.TLabel").grid(row=row, column=0, sticky="w", pady=3)
+        variable = tk.StringVar(value=str(DEFAULTS[key]))
+        self.variables[key] = variable
+        entry = ttk.Entry(parent, textvariable=variable, width=11, justify="right")
+        entry.grid(row=row, column=1, sticky="ew", pady=3)
+        ttk.Label(parent, text=unit, style="Small.TLabel").grid(row=row, column=2, sticky="w", padx=(7, 0))
+
+    def _remove_placeholder(self, _event=None):
+        if self.text.get("1.0", "end-1c").startswith("Вставьте или напишите текст здесь…"):
+            self.text.delete("1.0", "end")
+            self.text.unbind("<FocusIn>")
+
+    def clear_text(self):
+        self.text.delete("1.0", "end")
+        self.text.focus_set()
+
+    def reset_settings(self):
+        for key, value in DEFAULTS.items():
+            if key == "alignment":
+                self.variables[key].set("По ширине")
+            elif key == "line_spacing":
+                self.variables[key].set("Полуторный")
+            else:
+                self.variables[key].set(str(value))
+        self.status.configure(text="Настройки сброшены к значениям по умолчанию")
+
+    def choose_pdf(self):
+        path = filedialog.askopenfilename(title="Выберите PDF с требованиями", filetypes=[("PDF-файлы", "*.pdf")])
+        if not path:
+            return
+        self.pdf_label.configure(text=Path(path).name)
+        self.status.configure(text="Читаем PDF и ищем параметры…")
+        threading.Thread(target=self._read_pdf, args=(path,), daemon=True).start()
+
+    def _read_pdf(self, path):
+        try:
+            data = Path(path).read_bytes()
+            text = extract_pdf_text(data)
+            if not text:
+                raise ValueError("В PDF нет текстового слоя. Если это скан, сначала выполните OCR.")
+            settings, found = detect_settings(text)
+            self.after(0, self._pdf_done, settings, found)
+        except Exception as exc:
+            self.after(0, self._pdf_error, str(exc))
+
+    def _pdf_done(self, settings, found):
+        self.apply_settings(settings)
+        if found:
+            self.detected_label.configure(text="Найдено: " + " · ".join(found))
+            self.status.configure(text=f"PDF обработан · распознано параметров: {len(found)} · проверьте результат")
+        else:
+            self.detected_label.configure(text="PDF прочитан, явные параметры не найдены — задайте значения вручную.")
+            self.status.configure(text="Текст требований извлечён")
+
+    def _pdf_error(self, error):
+        self.status.configure(text="Не удалось прочитать PDF")
+        messagebox.showerror("Ошибка PDF", error, parent=self)
+
+    def apply_settings(self, settings):
+        for key, value in settings.items():
+            if key == "alignment":
+                self.variables[key].set({"left": "Слева", "center": "По центру"}.get(value, "По ширине"))
+            elif key == "line_spacing":
+                self.variables[key].set({1: "Одинарный", 1.15: "1,15", 1.5: "Полуторный", 2: "Двойной"}.get(value, str(value)).replace("1.15", "1,15"))
+            elif key in self.variables:
+                self.variables[key].set(str(value))
+
+    def read_settings(self):
+        settings = {}
+        for key, variable in self.variables.items():
+            value = variable.get().strip()
+            if key == "font":
+                settings[key] = value
+            elif key == "alignment":
+                settings[key] = {"Слева": "left", "По центру": "center"}.get(value, "justify")
+            elif key == "line_spacing":
+                settings[key] = {"Одинарный": 1, "1,15": 1.15, "Полуторный": 1.5, "Двойной": 2}.get(value, 1.5)
+            else:
+                try:
+                    settings[key] = float(value.replace(",", "."))
+                except ValueError:
+                    raise ValueError(f"Проверьте значение «{key}»: нужно ввести число.") from None
+        return settings
+
+    def export_docx(self):
+        text = self.text.get("1.0", "end-1c")
+        if not text.strip():
+            messagebox.showwarning("Нет текста", "Сначала вставьте текст для оформления.", parent=self)
+            return
+        try:
+            settings = self.read_settings()
+        except ValueError as exc:
+            messagebox.showerror("Проверьте параметры", str(exc), parent=self)
+            return
+        path = filedialog.asksaveasfilename(title="Сохранить документ Word", defaultextension=".docx",
+                                            initialfile="formatted_document.docx",
+                                            filetypes=[("Документ Word", "*.docx")])
+        if not path:
+            return
+        self.export_button.configure(state="disabled")
+        self.status.configure(text="Создаём DOCX… объёмный текст может обрабатываться дольше")
+        threading.Thread(target=self._make_docx, args=(text, settings, path), daemon=True).start()
+
+    def _make_docx(self, text, settings, path):
+        try:
+            document = make_docx(text, settings)
+            with open(path, "wb") as output:
+                output.write(document.getbuffer())
+            self.after(0, self._export_done, path)
+        except Exception as exc:
+            self.after(0, self._export_error, str(exc))
+
+    def _export_done(self, path):
+        self.export_button.configure(state="normal")
+        self.status.configure(text=f"Документ сохранён: {path}")
+        messagebox.showinfo("Готово", f"Документ Word успешно сохранён:\n{path}", parent=self)
+
+    def _export_error(self, error):
+        self.export_button.configure(state="normal")
+        self.status.configure(text="Ошибка при создании DOCX")
+        messagebox.showerror("Ошибка экспорта", error, parent=self)
+
+
+if __name__ == "__main__":
+    DesktopFormatter().mainloop()

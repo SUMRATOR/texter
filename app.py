@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -87,9 +88,20 @@ class DesktopFormatter(tk.Tk):
         title_row.grid_columnconfigure(0, weight=1)
         ttk.Label(title_row, text="Исходный текст", style="Section.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Button(title_row, text="Очистить", command=self.clear_text).grid(row=0, column=1, sticky="e")
-        ttk.Label(text_card, text="Содержание не меняется — применяется только новое оформление.", style="Muted.TLabel").grid(row=1, column=0, sticky="nw", pady=(3, 10))
-        edit_area = ttk.Frame(text_card, style="Card.TFrame")
-        edit_area.grid(row=2, column=0, sticky="nsew")
+        ttk.Label(text_card, text="Пустые строки будут убраны; остальной текст не переписывается.", style="Muted.TLabel").grid(row=1, column=0, sticky="nw", pady=(3, 10))
+        self.text_tabs = ttk.Notebook(text_card)
+        self.text_tabs.grid(row=2, column=0, sticky="nsew")
+        source_tab = ttk.Frame(self.text_tabs, padding=5)
+        preview_tab = ttk.Frame(self.text_tabs, padding=5)
+        source_tab.grid_columnconfigure(0, weight=1)
+        source_tab.grid_rowconfigure(0, weight=1)
+        preview_tab.grid_columnconfigure(0, weight=1)
+        preview_tab.grid_rowconfigure(1, weight=1)
+        self.text_tabs.add(source_tab, text="Исходный текст")
+        self.text_tabs.add(preview_tab, text="Предпросмотр изменений")
+
+        edit_area = ttk.Frame(source_tab, style="Card.TFrame")
+        edit_area.grid(row=0, column=0, sticky="nsew")
         edit_area.grid_columnconfigure(0, weight=1)
         edit_area.grid_rowconfigure(0, weight=1)
         self.text = tk.Text(edit_area, wrap="word", undo=True, maxundo=-1, font=("Segoe UI", 10),
@@ -101,7 +113,24 @@ class DesktopFormatter(tk.Tk):
         self.text.grid(row=0, column=0, sticky="nsew")
         scroll.grid(row=0, column=1, sticky="ns")
         self.text.insert("1.0", "Вставьте или напишите текст здесь…\n\nМожно вставить текст любого объёма из документа, сайта или ответа ИИ.\n\nИсходный стиль и шрифт не сохраняются — программа применит выбранные параметры.")
+        self.text.edit_modified(False)
         self.text.bind("<FocusIn>", self._remove_placeholder)
+        self.text.bind("<<Modified>>", self._on_source_modified)
+
+        ttk.Label(preview_tab, text="Вид обновляется автоматически. Предпросмотр приблизительный; в DOCX применятся точные настройки.",
+                  style="Muted.TLabel", wraplength=520).grid(row=0, column=0, sticky="ew", pady=(2, 8))
+        preview_area = ttk.Frame(preview_tab, style="Card.TFrame")
+        preview_area.grid(row=1, column=0, sticky="nsew")
+        preview_area.grid_columnconfigure(0, weight=1)
+        preview_area.grid_rowconfigure(0, weight=1)
+        self.preview = tk.Text(preview_area, wrap="word", state="disabled", font=("Times New Roman", 14),
+                               bg="white", fg=TEXT, relief="solid", borderwidth=1,
+                               highlightthickness=0, padx=0, pady=0, cursor="arrow")
+        preview_scroll = ttk.Scrollbar(preview_area, orient="vertical", command=self.preview.yview)
+        self.preview.configure(yscrollcommand=preview_scroll.set)
+        self.preview.grid(row=0, column=0, sticky="nsew")
+        preview_scroll.grid(row=0, column=1, sticky="ns")
+        self.preview.tag_configure("formatted", font=("Times New Roman", 14))
         bottom = ttk.Frame(text_card, style="Card.TFrame")
         bottom.grid(row=3, column=0, sticky="ew", pady=(9, 0))
         bottom.grid_columnconfigure(0, weight=1)
@@ -155,6 +184,11 @@ class DesktopFormatter(tk.Tk):
         self.export_button = ttk.Button(footer, text="Сохранить как DOCX…", style="Accent.TButton", command=self.export_docx)
         self.export_button.grid(row=0, column=1, sticky="e")
 
+        for variable in self.variables.values():
+            variable.trace_add("write", self._schedule_preview)
+        self._preview_after = None
+        self.after(100, self.update_preview)
+
     def _combo(self, parent, row, label, key, options):
         ttk.Label(parent, text=label, style="Card.TLabel").grid(row=row, column=0, sticky="w", pady=3)
         variable = tk.StringVar(value=str(DEFAULTS[key]))
@@ -177,6 +211,67 @@ class DesktopFormatter(tk.Tk):
         if self.text.get("1.0", "end-1c").startswith("Вставьте или напишите текст здесь…"):
             self.text.delete("1.0", "end")
             self.text.unbind("<FocusIn>")
+
+    def _on_source_modified(self, _event=None):
+        if self.text.edit_modified():
+            self.text.edit_modified(False)
+            self._schedule_preview()
+
+    def _schedule_preview(self, *_args):
+        if self._preview_after is not None:
+            try:
+                self.after_cancel(self._preview_after)
+            except tk.TclError:
+                pass
+        # Debounce fast typing/pasting so long documents don't redraw on every keystroke.
+        self._preview_after = self.after(350, self.update_preview)
+
+    def update_preview(self):
+        self._preview_after = None
+        source = self.text.get("1.0", "end-1c")
+        placeholder = source.startswith("Вставьте или напишите текст здесь…")
+        paragraphs = []
+        if not placeholder:
+            for raw in io.StringIO(source):
+                line = raw.rstrip("\r\n")
+                if line.strip():
+                    paragraphs.append(line)
+        display_text = "\n".join(paragraphs)
+
+        font = self.variables["font"].get() or "Times New Roman"
+        try:
+            size = max(8, min(24, int(float(self.variables["font_size"].get().replace(",", ".")))))
+        except (ValueError, tk.TclError):
+            size = 14
+        try:
+            indent = max(0, min(3, float(self.variables["first_line"].get().replace(",", "."))))
+            left = max(.5, min(6, float(self.variables["margin_left"].get().replace(",", "."))))
+            right = max(.5, min(6, float(self.variables["margin_right"].get().replace(",", "."))))
+        except (ValueError, tk.TclError):
+            indent, left, right = 1.25, 3, 1.5
+        spacing_value = self.variables["line_spacing"].get()
+        spacing = {"Одинарный": 1, "1,15": 1.15, "Полуторный": 1.5, "Двойной": 2}.get(spacing_value, 1.5)
+        alignment_value = self.variables["alignment"].get()
+        alignment = {"По центру": "center", "Слева": "left"}.get(alignment_value, "left")
+        try:
+            pixels = lambda cm: int(self.winfo_fpixels(f"{cm}c"))
+            self.preview.tag_configure(
+                "formatted", font=(font, size), justify=alignment,
+                lmargin1=pixels(left + indent), lmargin2=pixels(left), rmargin=pixels(right),
+                spacing2=max(0, int(self.winfo_fpixels(f"{size * (spacing - 1)}p"))),
+            )
+        except tk.TclError:
+            self.preview.tag_configure("formatted", font=("Times New Roman", size), justify=alignment)
+
+        current_y = self.preview.yview()[0] if self.preview.index("end-1c") != "1.0" else 0
+        self.preview.configure(state="normal")
+        self.preview.delete("1.0", "end")
+        if display_text:
+            self.preview.insert("1.0", display_text, "formatted")
+        else:
+            self.preview.insert("1.0", "Предпросмотр появится здесь после ввода текста.", "formatted")
+        self.preview.configure(state="disabled")
+        self.preview.yview_moveto(current_y)
 
     def clear_text(self):
         self.text.delete("1.0", "end")

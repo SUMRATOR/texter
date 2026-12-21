@@ -29,7 +29,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
           python -c "import app; print('Desktop UI module loaded')"
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name TexterFormatter app.py
+          python -m nuitka --standalone --windows-console-mode=disable --enable-plugin=tk-inter --include-package-data=docx --msvc=latest --output-dir=dist --output-filename=TexterFormatter.exe app.py
+          $bundle = Get-ChildItem dist -Directory -Filter "*.dist" | Select-Object -First 1
+          if (-not $bundle) { throw "Nuitka standalone output directory was not found" }
+          Rename-Item -Path $bundle.FullName -NewName "TexterFormatter"
           python -c "import shutil; shutil.make_archive('dist/TexterFormatter-Windows', 'zip', 'dist', 'TexterFormatter')"
       - name: Upload Windows portable package
         uses: actions/upload-artifact@v4

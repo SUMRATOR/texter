@@ -8,7 +8,9 @@ if errorlevel 1 goto :error
 if errorlevel 1 goto :error
 .venv\Scripts\python -m pip install -r requirements-build.txt
 if errorlevel 1 goto :error
-.venv\Scripts\python -m PyInstaller --noconfirm --clean --onedir --windowed --name TexterFormatter app.py
+.venv\Scripts\python -m nuitka --standalone --windows-console-mode=disable --enable-plugin=tk-inter --include-package-data=docx --msvc=latest --output-dir=dist --output-filename=TexterFormatter.exe app.py
+if errorlevel 1 goto :error
+powershell -NoProfile -Command "$bundle=Get-ChildItem dist -Directory -Filter '*.dist' | Select-Object -First 1; if (-not $bundle) { exit 1 }; Rename-Item -Path $bundle.FullName -NewName TexterFormatter"
 if errorlevel 1 goto :error
 .venv\Scripts\python -c "import shutil; shutil.make_archive('dist/TexterFormatter-Windows', 'zip', 'dist', 'TexterFormatter')"
 if errorlevel 1 goto :error

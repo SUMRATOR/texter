@@ -29,21 +29,30 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
           python -c "import app; print('Desktop UI module loaded')"
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name TexterFormatter app.py
-      - name: Upload Windows executable
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name TexterFormatter app.py
+          python -c "import shutil; shutil.make_archive('dist/TexterFormatter-Windows', 'zip', 'dist', 'TexterFormatter')"
+      - name: Upload Windows portable package
         uses: actions/upload-artifact@v4
         with:
           name: TexterFormatter-Windows
-          path: dist/TexterFormatter.exe
+          path: dist/TexterFormatter-Windows.zip
           if-no-files-found: error
           retention-days: 30
-      - name: Publish executable to this branch
+      - name: Publish portable package to this branch
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Copy-Item dist/TexterFormatter.exe release/TexterFormatter.exe
+          Copy-Item dist/TexterFormatter-Windows.zip release/TexterFormatter-Windows.zip
+          $hash = (Get-FileHash release/TexterFormatter-Windows.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  TexterFormatter-Windows.zip" | Out-File -Encoding ascii release/TexterFormatter-Windows.sha256
+          Remove-Item release/TexterFormatter.exe -Force -ErrorAction SilentlyContinue
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add release/TexterFormatter.exe
-          git commit -m "Add packaged Windows desktop app" || exit 0
-          git push origin "HEAD:${{ github.ref_name }}"
+          git add -A release
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Publish portable Windows desktop app"
+            if ($LASTEXITCODE -ne 0) { throw "Could not commit the Windows package" }
+            git push origin "HEAD:${{ github.ref_name }}"
+            if ($LASTEXITCODE -ne 0) { throw "Could not publish the Windows package" }
+          }

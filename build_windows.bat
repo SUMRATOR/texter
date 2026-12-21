@@ -8,11 +8,13 @@ if errorlevel 1 goto :error
 if errorlevel 1 goto :error
 .venv\Scripts\python -m pip install -r requirements-build.txt
 if errorlevel 1 goto :error
-.venv\Scripts\python -m PyInstaller --noconfirm --clean --onefile --windowed --name TexterFormatter app.py
+.venv\Scripts\python -m PyInstaller --noconfirm --clean --onedir --windowed --name TexterFormatter app.py
+if errorlevel 1 goto :error
+.venv\Scripts\python -c "import shutil; shutil.make_archive('dist/TexterFormatter-Windows', 'zip', 'dist', 'TexterFormatter')"
 if errorlevel 1 goto :error
 
 echo.
-echo Ready: dist\TexterFormatter.exe
+echo Ready: dist\TexterFormatter-Windows.zip
 pause
 exit /b 0
 

@@ -4,7 +4,9 @@
 
 ## Скачать приложение
 
-Windows `.exe` собирается автоматически в GitHub Actions и публикуется как `release/TexterFormatter.exe` в этой ветке. Откройте файл в GitHub и нажмите **Download raw file**. Дополнительно он прикладывается к запуску workflow **Build Windows app** как артефакт `TexterFormatter-Windows`.
+Windows-версия собирается автоматически в GitHub Actions и публикуется архивом `release/TexterFormatter-Windows.zip` в этой ветке. Скачайте архив целиком, распакуйте его и запустите `TexterFormatter\TexterFormatter.exe` — не переносите EXE отдельно от папки `_internal`. Архив также прикладывается к запуску workflow **Build Windows app** как артефакт `TexterFormatter-Windows`; рядом опубликован SHA-256 для проверки целостности.
+
+Программа упакована в portable-формате **onedir**, а не в самораспаковывающемся one-file EXE: это может уменьшить число эвристических срабатываний антивируса, но не гарантирует, что каждый антивирус будет её пропускать. Файл не имеет платной цифровой подписи.
 
 ## Что умеет
 

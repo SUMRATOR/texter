@@ -19,8 +19,8 @@ class DesktopFormatter(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(APP_NAME)
-        self.geometry("1120x790")
-        self.minsize(800, 620)
+        self.geometry("1240x840")
+        self.minsize(1000, 680)
         self.configure(bg=BG)
         self.settings = DEFAULTS.copy()
         self.variables: dict[str, tk.Variable] = {}
@@ -30,19 +30,28 @@ class DesktopFormatter(tk.Tk):
     def _setup_style(self):
         style = ttk.Style(self)
         try:
-            style.theme_use("vista" if "vista" in style.theme_names() else "clam")
+            # clam honors our neutral cards and green action color consistently on Windows.
+            style.theme_use("clam")
         except tk.TclError:
             pass
         style.configure("TFrame", background=BG)
-        style.configure("Card.TFrame", background="white")
+        style.configure("Header.TFrame", background="#ffffff")
+        style.configure("Card.TFrame", background="#ffffff", relief="solid", borderwidth=1)
         style.configure("TLabel", background=BG, foreground=TEXT, font=("Segoe UI", 10))
-        style.configure("Card.TLabel", background="white", foreground=TEXT, font=("Segoe UI", 10))
-        style.configure("Muted.TLabel", background="white", foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("Card.TLabel", background="#ffffff", foreground=TEXT, font=("Segoe UI", 10))
+        style.configure("Muted.TLabel", background="#ffffff", foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("Privacy.TLabel", background="#edf4ed", foreground=GREEN, font=("Segoe UI", 8, "bold"), padding=(10, 7))
+        style.configure("Brand.TLabel", background="#ffffff", foreground=TEXT, font=("Segoe UI", 11, "bold"))
+        style.configure("Logo.TLabel", background=GREEN, foreground="#ffffff", font=("Georgia", 15, "bold"), padding=(9, 3))
         style.configure("Title.TLabel", background=BG, foreground=TEXT, font=("Segoe UI", 25, "bold"))
-        style.configure("Section.TLabel", background="white", foreground=TEXT, font=("Segoe UI", 12, "bold"))
-        style.configure("Small.TLabel", background="white", foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("Section.TLabel", background="#ffffff", foreground=TEXT, font=("Segoe UI", 12, "bold"))
+        style.configure("Small.TLabel", background="#ffffff", foreground=MUTED, font=("Segoe UI", 9))
+        style.configure("TNotebook", background=BG, borderwidth=0)
+        style.configure("TNotebook.Tab", padding=(14, 9), font=("Segoe UI", 9, "bold"))
+        style.map("TNotebook.Tab", background=[("selected", "#ffffff"), ("!selected", "#e9ede7")],
+                  foreground=[("selected", GREEN), ("!selected", MUTED)])
         style.configure("TButton", font=("Segoe UI", 9), padding=(10, 7))
-        style.configure("Accent.TButton", font=("Segoe UI", 10, "bold"), padding=(13, 10),
+        style.configure("Accent.TButton", font=("Segoe UI", 10, "bold"), padding=(14, 9),
                         background=GREEN, foreground="white")
         style.map("Accent.TButton", background=[("active", "#24452f"), ("disabled", "#8da291")],
                   foreground=[("disabled", "white")])
@@ -57,14 +66,20 @@ class DesktopFormatter(tk.Tk):
     def _build(self):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
-        header = ttk.Frame(self, padding=(24, 18, 24, 12))
+        header = ttk.Frame(self, padding=(24, 12, 24, 13))
         header.grid(row=0, column=0, sticky="ew")
         header.grid_columnconfigure(0, weight=1)
-        ttk.Label(header, text="Текстформат", font=("Segoe UI", 11, "bold"), foreground=GREEN).grid(row=0, column=0, sticky="w")
-        ttk.Label(header, text="ЛОКАЛЬНОЕ ПРИЛОЖЕНИЕ · ДАННЫЕ ОСТАЮТСЯ НА КОМПЬЮТЕРЕ",
-                  foreground=MUTED, font=("Segoe UI", 8)).grid(row=0, column=1, sticky="e")
-        ttk.Label(header, text="Ваш текст. Правильный формат.", style="Title.TLabel").grid(row=1, column=0, columnspan=2, sticky="w", pady=(17, 4))
-        ttk.Label(header, text="Вставьте текст любого объёма, добавьте PDF с правилами и сохраните готовый документ Word.").grid(row=2, column=0, columnspan=2, sticky="w")
+        topbar = ttk.Frame(header, style="Header.TFrame", padding=(12, 9))
+        topbar.grid(row=0, column=0, sticky="ew")
+        topbar.grid_columnconfigure(1, weight=1)
+        ttk.Label(topbar, text="т", style="Logo.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 9))
+        ttk.Label(topbar, text="Текстформат", style="Brand.TLabel").grid(row=0, column=1, sticky="w")
+        ttk.Label(topbar, text="ЛОКАЛЬНО · ФАЙЛЫ НЕ ПОКИДАЮТ КОМПЬЮТЕР",
+                  style="Privacy.TLabel").grid(row=0, column=2, sticky="e", padx=(8, 12))
+        self.export_button = ttk.Button(topbar, text="Сохранить в DOCX", style="Accent.TButton", command=self.export_docx)
+        self.export_button.grid(row=0, column=3, sticky="e")
+        ttk.Label(header, text="Ваш текст. Правильный формат.", style="Title.TLabel").grid(row=1, column=0, sticky="w", pady=(18, 3))
+        ttk.Label(header, text="Вставьте текст любого объёма, добавьте PDF с правилами и настройте оформление.").grid(row=2, column=0, sticky="w")
 
         body = ttk.Frame(self, padding=(24, 0, 24, 14))
         body.grid(row=1, column=0, sticky="nsew")
@@ -116,6 +131,17 @@ class DesktopFormatter(tk.Tk):
         self.text.edit_modified(False)
         self.text.bind("<FocusIn>", self._remove_placeholder)
         self.text.bind("<<Modified>>", self._on_source_modified)
+        # On Windows, Ctrl+V can arrive with a Cyrillic keysym under a Russian layout.
+        # Check the physical V key as well as the translated symbol.
+        self.text.bind("<Control-KeyPress>", self._layout_independent_paste, add="+")
+        self.text.bind("<Shift-Insert>", self.paste_from_clipboard)
+        self.text_menu = tk.Menu(self, tearoff=0, font=("Segoe UI", 9))
+        self.text_menu.add_command(label="Вырезать", command=self.cut_selection)
+        self.text_menu.add_command(label="Копировать", command=self.copy_selection)
+        self.text_menu.add_command(label="Вставить", command=self.paste_from_clipboard)
+        self.text_menu.add_separator()
+        self.text_menu.add_command(label="Выделить всё", command=self.select_all)
+        self.text.bind("<Button-3>", self._show_text_menu)
 
         ttk.Label(preview_tab, text="Вид обновляется автоматически. Предпросмотр приблизительный; в DOCX применятся точные настройки.",
                   style="Muted.TLabel", wraplength=520).grid(row=0, column=0, sticky="ew", pady=(2, 8))
@@ -181,9 +207,6 @@ class DesktopFormatter(tk.Tk):
         footer.grid_columnconfigure(0, weight=1)
         self.status = ttk.Label(footer, text="Готово к работе", foreground=MUTED)
         self.status.grid(row=0, column=0, sticky="w")
-        self.export_button = ttk.Button(footer, text="Сохранить как DOCX…", style="Accent.TButton", command=self.export_docx)
-        self.export_button.grid(row=0, column=1, sticky="e")
-
         for variable in self.variables.values():
             variable.trace_add("write", self._schedule_preview)
         self._preview_after = None
@@ -272,6 +295,58 @@ class DesktopFormatter(tk.Tk):
             self.preview.insert("1.0", "Предпросмотр появится здесь после ввода текста.", "formatted")
         self.preview.configure(state="disabled")
         self.preview.yview_moveto(current_y)
+
+    def _layout_independent_paste(self, event):
+        keysym = str(event.keysym).lower()
+        character = str(getattr(event, "char", "")).lower()
+        try:
+            keycode = int(event.keycode)
+        except (AttributeError, TypeError, ValueError):
+            keycode = 0
+        # Windows virtual-key code 0x56 is the physical V key in every layout.
+        if keycode == 0x56 or keysym in {"v", "м", "cyrillic_em"} or character == "м":
+            return self.paste_from_clipboard()
+        return None
+
+    def paste_from_clipboard(self, _event=None):
+        try:
+            value = self.clipboard_get()
+        except tk.TclError:
+            self.bell()
+            return "break"
+        try:
+            self.text.delete("sel.first", "sel.last")
+        except tk.TclError:
+            pass
+        self.text.insert("insert", value)
+        self.text.see("insert")
+        self.text.focus_set()
+        return "break"
+
+    def copy_selection(self):
+        try:
+            value = self.text.get("sel.first", "sel.last")
+        except tk.TclError:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(value)
+
+    def cut_selection(self):
+        self.copy_selection()
+        try:
+            self.text.delete("sel.first", "sel.last")
+        except tk.TclError:
+            pass
+        self.text.focus_set()
+
+    def select_all(self):
+        self.text.tag_add("sel", "1.0", "end-1c")
+        self.text.focus_set()
+
+    def _show_text_menu(self, event):
+        self.text_menu.tk_popup(event.x_root, event.y_root)
+        self.text_menu.grab_release()
+        return "break"
 
     def clear_text(self):
         self.text.delete("1.0", "end")

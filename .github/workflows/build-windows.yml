@@ -28,6 +28,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
+          python -c "import app; print('Desktop UI module loaded')"
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name TexterFormatter app.py
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4

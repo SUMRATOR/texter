@@ -111,8 +111,12 @@ def make_docx(text: str, settings: dict) -> io.BytesIO:
     normal.paragraph_format.space_after = Pt(0)
 
     # Read lines incrementally so the UI doesn't need to impose a text-length cap.
+    # AI-generated text often separates paragraphs with empty or whitespace-only lines;
+    # in a formatted Word document paragraph indents already provide separation.
     for raw in io.StringIO(text):
         line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
         paragraph = doc.add_paragraph()
         paragraph.alignment = alignment
         paragraph.paragraph_format.first_line_indent = Cm(indent)
